@@ -1,0 +1,68 @@
+# Ingestion (sources -> broker) and agents (broker -> understanding/graph/
+# swarm/simulation) workers. Both are singletons by design: the ingestion loop
+# owns source cursors, and agent assessments are idempotent per event id.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kairos-ingestion
+  namespace: kairos
+  labels:
+    app: kairos-ingestion
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kairos-ingestion
+  template:
+    metadata:
+      labels:
+        app: kairos-ingestion
+    spec:
+      containers:
+        - name: ingestion
+          image: ghcr.io/kairos-project/kairos:latest
+          command: ["python", "-m", "kairos.ingestion.worker", "--interval", "30", "--live"]
+          envFrom:
+            - configMapRef:
+                name: kairos-config
+            - secretRef:
+                name: kairos-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kairos-agents
+  namespace: kairos
+  labels:
+    app: kairos-agents
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kairos-agents
+  template:
+    metadata:
+      labels:
+        app: kairos-agents
+    spec:
+      containers:
+        - name: agents
+          image: ghcr.io/kairos-project/kairos:latest
+          command: ["python", "-m", "kairos.agents.worker", "--timeout", "2.0"]
+          envFrom:
+            - configMapRef:
+                name: kairos-config
+            - secretRef:
+                name: kairos-secrets
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 2Gi

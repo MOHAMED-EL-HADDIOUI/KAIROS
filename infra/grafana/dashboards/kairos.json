@@ -1,0 +1,96 @@
+{
+  "title": "KAIROS — Systemic Risk Platform",
+  "uid": "kairos-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "tags": ["kairos"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Risk Assessments",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(kairos_assessments_total)", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Critical Alerts",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [{ "expr": "sum(kairos_alerts_total{level=\"critical\"})", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Events Ingested",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(kairos_events_ingested_total)", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Cascade Simulations",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "sum(kairos_simulations_total)", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "API request rate (by path)",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (path) (rate(kairos_http_requests_total[5m]))",
+        "legendFormat": "{{path}}",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "API latency p95",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum by (le) (rate(kairos_http_request_seconds_bucket[5m])))",
+        "legendFormat": "p95",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 7,
+      "type": "barchart",
+      "title": "Alerts by level",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum by (level) (kairos_alerts_total)",
+        "legendFormat": "{{level}}",
+        "refId": "A"
+      }]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "HTTP error rate (5xx/s)",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "targets": [{
+        "expr": "sum(rate(kairos_http_requests_total{status=~\"5..\"}[5m]))",
+        "legendFormat": "errors",
+        "refId": "A"
+      }]
+    }
+  ]
+}

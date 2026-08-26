@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kairos"
+version = "0.1.0"
+description = "KAIROS — Knowledge-driven Autonomous Intelligence for Real-time Observational Synthesis: an autonomous multi-agent platform for systemic risk prediction"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "KAIROS Contributors" }]
+keywords = [
+    "multi-agent",
+    "knowledge-graph",
+    "systemic-risk",
+    "causal-inference",
+    "llm",
+    "simulation",
+    "graphrag",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.24",
+    "pydantic>=2.0",
+    "requests>=2.28",
+    "fastapi>=0.110",
+    "networkx>=2.8",
+]
+
+[project.optional-dependencies]
+serve = ["uvicorn>=0.29"]
+kafka = ["kafka-python-ng>=2.2"]
+neo4j = ["neo4j>=5.19"]
+vector = ["qdrant-client>=1.8"]
+cache = ["redis>=5.0"]
+torch = ["torch>=2.0", "sentence-transformers>=2.5"]
+flink = ["apache-flink>=1.18"]
+all = [
+    "uvicorn>=0.29",
+    "kafka-python-ng>=2.2",
+    "neo4j>=5.19",
+    "qdrant-client>=1.8",
+    "redis>=5.0",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+    "httpx>=0.27",
+    "uvicorn>=0.29",
+]
+
+[project.urls]
+Homepage = "https://github.com/kairos-project/kairos"
+Documentation = "https://github.com/kairos-project/kairos/tree/main/docs"
+
+[project.scripts]
+kairos-train-meta = "kairos.rl.train_meta_agent:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kairos"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
