@@ -1,0 +1,109 @@
+<svg width="1200" height="340" viewBox="0 0 1200 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+<title id="title">KAIROS Logo</title>
+<desc id="desc">KAIROS — Knowledge-driven Autonomous Intelligence for Real-time Observational Synthesis</desc>
+<defs>
+  <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#0EA5E9"/>
+    <stop offset="50%" stop-color="#6366F1"/>
+    <stop offset="100%" stop-color="#A855F7"/>
+  </linearGradient>
+  <linearGradient id="gradSoft" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.15"/>
+    <stop offset="100%" stop-color="#A855F7" stop-opacity="0.15"/>
+  </linearGradient>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+    <feGaussianBlur stdDeviation="12" result="coloredBlur"/>
+    <feMerge>
+      <feMergeNode in="coloredBlur"/>
+      <feMergeNode in="SourceGraphic"/>
+    </feMerge>
+  </filter>
+  <filter id="softGlow" x="-50%" y="-50%" width="200%" height="200%">
+    <feGaussianBlur stdDeviation="6" result="blur"/>
+    <feMerge>
+      <feMergeNode in="blur"/>
+      <feMergeNode in="SourceGraphic"/>
+    </feMerge>
+  </filter>
+</defs>
+
+<!-- Background -->
+<rect width="1200" height="340" rx="28" fill="#080A12"/>
+<rect width="1200" height="340" rx="28" fill="url(#gradSoft)" opacity="0.5"/>
+<!-- subtle grid -->
+<g opacity="0.06" stroke="#fff" stroke-width="0.5">
+  <line x1="0" y1="60" x2="1200" y2="60"/><line x1="0" y1="120" x2="1200" y2="120"/><line x1="0" y1="180" x2="1200" y2="180"/><line x1="0" y1="240" x2="1200" y2="240"/><line x1="0" y1="300" x2="1200" y2="300"/>
+  <line x1="100" y1="0" x2="100" y2="340"/><line x1="200" y1="0" x2="200" y2="340"/><line x1="300" y1="0" x2="300" y2="340"/><line x1="400" y1="0" x2="400" y2="340"/><line x1="500" y1="0" x2="500" y2="340"/><line x1="600" y1="0" x2="600" y2="340"/><line x1="700" y1="0" x2="700" y2="340"/><line x1="800" y1="0" x2="800" y2="340"/><line x1="900" y1="0" x2="900" y2="340"/><line x1="1000" y1="0" x2="1000" y2="340"/><line x1="1100" y1="0" x2="1100" y2="340"/>
+</g>
+
+<!-- Icon Group -->
+<g transform="translate(110,170)">
+  <!-- outer ring -->
+  <circle r="78" fill="none" stroke="url(#grad)" stroke-width="1.2" opacity="0.9"/>
+  <circle r="64" fill="none" stroke="url(#grad)" stroke-width="0.7" opacity="0.25" stroke-dasharray="6 6"/>
+  <!-- pulse rings -->
+  <circle r="92" fill="none" stroke="#6366F1" stroke-width="0.5" opacity="0.12"/>
+  <!-- connections -->
+  <g stroke="url(#grad)" stroke-width="1.4" opacity="0.9" stroke-linecap="round">
+    <line x1="0" y1="0" x2="-42" y2="-48"/>
+    <line x1="0" y1="0" x2="42" y2="-48"/>
+    <line x1="0" y1="0" x2="58" y2="18"/>
+    <line x1="0" y1="0" x2="18" y2="58"/>
+    <line x1="0" y1="0" x2="-48" y2="30"/>
+    <line x1="0" y1="0" x2="-22" y2="58"/>
+  </g>
+  <g stroke="#fff" stroke-width="0.6" opacity="0.18">
+    <line x1="-42" y1="-48" x2="42" y2="-48"/>
+    <line x1="42" y1="-48" x2="58" y2="18"/>
+    <line x1="58" y1="18" x2="18" y2="58"/>
+    <line x1="18" y1="58" x2="-22" y2="58"/>
+    <line x1="-22" y1="58" x2="-48" y2="30"/>
+    <line x1="-48" y1="30" x2="-42" y2="-48"/>
+  </g>
+  <!-- outer nodes -->
+  <g filter="url(#softGlow)">
+    <circle cx="-42" cy="-48" r="9" fill="#0EA5E9" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="42" cy="-48" r="9" fill="#6366F1" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="58" cy="18" r="9" fill="#A855F7" stroke="#fff" stroke-width="1.2"/>
+    <circle cx="18" cy="58" r="7.5" fill="#06B6D4" stroke="#fff" stroke-width="1.1"/>
+    <circle cx="-22" cy="58" r="7.5" fill="#8B5CF6" stroke="#fff" stroke-width="1.1"/>
+    <circle cx="-48" cy="30" r="6.5" fill="#EC4899" stroke="#fff" stroke-width="1.1" opacity="0.95"/>
+  </g>
+  <!-- center node -->
+  <circle r="18" fill="url(#grad)" filter="url(#glow)" stroke="#fff" stroke-width="1.5"/>
+  <circle r="5.5" fill="#fff" opacity="0.95"/>
+  <circle r="2.2" fill="#080A12" opacity="0.9"/>
+</g>
+
+<!-- Text -->
+<g font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <!-- KAIROS -->
+  <text x="260" y="148" font-size="92" font-weight="900" letter-spacing="10" fill="#fff">KAIROS</text>
+  <text x="262" y="148" font-size="92" font-weight="900" letter-spacing="10" fill="url(#grad)" opacity="0.0">KAIROS</text>
+  <!-- underline gradient -->
+  <rect x="262" y="160" width="415" height="3.5" rx="2" fill="url(#grad)" opacity="0.95"/>
+  <!-- tagline -->
+  <text x="264" y="192" font-size="13.5" font-weight="600" letter-spacing="3.2" fill="#9AA0B6">KNOWLEDGE-DRIVEN AUTONOMOUS INTELLIGENCE</text>
+  <text x="264" y="214" font-size="13.5" font-weight="400" letter-spacing="2.8" fill="#6B7280">FOR REAL-TIME OBSERVATIONAL SYNTHESIS</text>
+  <!-- bottom meta -->
+  <g font-size="10.5" font-weight="500" letter-spacing="1.4" fill="#6B7280">
+    <text x="264" y="252">◉  CAUSAL KNOWLEDGE GRAPH</text>
+    <text x="478" y="252">◉  AGENT SWARM × RL ROUTER</text>
+    <text x="264" y="270">◉  MONTE CARLO CASCADE</text>
+    <text x="478" y="270">◉  DIGITAL TWIN</text>
+  </g>
+</g>
+
+<!-- Right badge -->
+<g transform="translate(1020,40)">
+  <rect x="0" y="0" width="125" height="28" rx="14" fill="#11131C" stroke="#1F2433" stroke-width="1"/>
+  <circle cx="14" cy="14" r="5" fill="#22C55E" opacity="0.9"/>
+  <circle cx="14" cy="14" r="8" fill="#22C55E" opacity="0.15"/>
+  <text x="26" y="18" font-family="'Inter', system-ui, sans-serif" font-size="9" font-weight="700" letter-spacing="1.2" fill="#9AA0B6">OPEN SOURCE</text>
+</g>
+<g transform="translate(1020,76)">
+  <rect x="0" y="0" width="125" height="28" rx="14" fill="#11131C" stroke="#1F2433" stroke-width="1"/>
+  <text x="12" y="18" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="600" letter-spacing="0.5" fill="#6366F1">v0.1.0</text>
+  <text x="58" y="18" font-family="'Inter', system-ui, sans-serif" font-size="8" font-weight="600" letter-spacing="1.1" fill="#6B7280">APACHE-2.0</text>
+</g>
+</svg>
