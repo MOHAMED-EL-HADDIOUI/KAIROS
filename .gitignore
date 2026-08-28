@@ -21,6 +21,7 @@ pip-delete-this-directory.txt
 .ruff_cache/
 .mypy_cache/
 .coverage
+coverage.json
 htmlcov/
 .tox/
 
@@ -63,3 +64,6 @@ logs/
 
 # MinIO / data volumes (docker)
 data/
+
+# Claude Code local state (skills, settings with API keys, hooks)
+.claude/

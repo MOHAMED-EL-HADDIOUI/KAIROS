@@ -87,3 +87,27 @@ jobs:
 
       - name: Build image
         run: docker build -t kairos:ci .
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev]" pip-audit
+
+      - name: pip-audit (M-7)
+        # Fail on any HIGH/CRITICAL advisory in the runtime + dev deps.
+        run: pip-audit --strict --format=columns
+
+      - name: Unsafe-API guard (L-4)
+        # The gauntlet's check_deps.py with a security ruleset that bans
+        # eval/exec/pickle/shell=True/yaml.load without SafeLoader.
+        run: |
+          python .claude/skills/code-quality-gauntlet/scripts/check_deps.py \
+            --rules .claude/skills/code-quality-gauntlet/security_rules.json

@@ -10,13 +10,19 @@ from fastapi.testclient import TestClient
 from kairos.api.alerts import AlertEngine, WebhookDispatcher
 from kairos.core.events import AlertLevel, Hypothesis, RiskAssessment
 
+# Mirrors tests/conftest.py:TEST_API_KEY. Duplicated because there is no
+# tests/__init__.py and conftest is not importable as a regular module.
+TEST_API_KEY = "test-api-key-do-not-use-in-prod"
+
 
 @pytest.fixture()
 def client(settings):
     from kairos.api import app as app_module
 
     app_module.reset_orchestrator()
-    with TestClient(app_module.app) as test_client:
+    test_client = TestClient(app_module.app)
+    test_client.headers["X-API-Key"] = TEST_API_KEY
+    with test_client:
         yield test_client
     app_module.reset_orchestrator()
 

@@ -86,6 +86,32 @@ class Settings:
     alert_threshold: float = 0.55
     cascade_max_depth: int = 4
 
+    # --- security --------------------------------------------------------
+    # API key guarding every mutating HTTP route. Read from KAIROS_API_KEY.
+    # Required when ``backend`` is ``docker``; optional in memory mode (tests
+    # and local dev run with ``auth_disabled=true``).
+    api_key: str = ""
+    auth_disabled: bool = False
+    # Allow webhook URLs that resolve to private/loopback/link-local ranges.
+    # Off by default. The docker backend also refuses to honor this flag.
+    webhook_allow_internal: bool = False
+    # Comma-separated host allowlist for webhook URLs (in addition to the
+    # IP-range block). Empty means no extra restriction.
+    webhook_allowlist_hosts: list[str] = field(default_factory=list)
+    # Comma-separated CORS allowlist. Empty means no cross-origin access.
+    # ``*`` is explicitly rejected at startup.
+    cors_allowed_origins: list[str] = field(default_factory=list)
+    # Per-IP rate limit, requests per minute, on read endpoints.
+    rate_limit_per_min: int = 60
+    # Per-IP rate limit on write endpoints (anything that mutates state).
+    rate_limit_write_per_min: int = 10
+    # Per-IP rate limit on /simulate (the most expensive route).
+    rate_limit_simulate_per_min: int = 2
+    # Set HSTS on API responses. Only safe behind a TLS-terminating proxy.
+    hsts_enabled: bool = False
+    # Expose /docs, /redoc, /openapi.json. Off by default in production.
+    enable_docs: bool = False
+
     # --- misc -------------------------------------------------------------
     http_timeout: float = 15.0
     extra: dict = field(default_factory=dict)
@@ -121,6 +147,36 @@ class Settings:
         s.alert_threshold = _env_float("KAIROS_ALERT_THRESHOLD", 0.55)
         s.cascade_max_depth = _env_int("KAIROS_CASCADE_DEPTH", 4)
         s.http_timeout = _env_float("KAIROS_HTTP_TIMEOUT", 15.0)
+
+        s.api_key = _env("KAIROS_API_KEY", "")
+        s.auth_disabled = _env("KAIROS_AUTH_DISABLED", "false").lower() in ("1", "true", "yes")
+        s.webhook_allow_internal = _env("KAIROS_WEBHOOK_ALLOW_INTERNAL", "false").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        s.webhook_allowlist_hosts = [
+            h.strip() for h in _env("KAIROS_WEBHOOK_ALLOWLIST_HOSTS", "").split(",") if h.strip()
+        ]
+        s.cors_allowed_origins = [
+            o.strip() for o in _env("KAIROS_CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
+        ]
+        s.rate_limit_per_min = _env_int("KAIROS_RATE_LIMIT_PER_MIN", 60)
+        s.rate_limit_write_per_min = _env_int("KAIROS_RATE_LIMIT_WRITE_PER_MIN", 10)
+        s.rate_limit_simulate_per_min = _env_int("KAIROS_RATE_LIMIT_SIMULATE_PER_MIN", 2)
+        s.hsts_enabled = _env("KAIROS_HSTS", "false").lower() in ("1", "true", "yes")
+        s.enable_docs = _env("KAIROS_ENABLE_DOCS", "false").lower() in ("1", "true", "yes")
+
+        # docker mode must have an API key unless explicitly disabled
+        if s.backend is Backend.DOCKER and not s.api_key and not s.auth_disabled:
+            raise RuntimeError(
+                "KAIROS_API_KEY is required when KAIROS_BACKEND=docker "
+                "(set KAIROS_AUTH_DISABLED=true to bypass for local dev)"
+            )
+        if s.cors_allowed_origins and "*" in s.cors_allowed_origins:
+            raise RuntimeError(
+                "KAIROS_CORS_ALLOWED_ORIGINS=* is rejected; list explicit origins"
+            )
         return s
 
 

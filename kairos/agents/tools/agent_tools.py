@@ -46,6 +46,7 @@ def emit_hypothesis_tool() -> ToolSpec:
         fn,
         {"claim": "one-sentence risk claim", "confidence": "0..1", "severity": "0..1",
          "event_ids": "ids of supporting events", "evidence": "short evidence snippets"},
+        capability="hypothesis.emit",
     )
 
 
@@ -81,4 +82,5 @@ def spawn_subagent_tool(build: Callable[[str], Agent | None]) -> ToolSpec:
         "Delegate a sub-analysis to another specialist agent on the same events.",
         fn,
         {"agent": "specialist name to spawn", "task": "optional focused task"},
+        capability="agent.spawn",
     )

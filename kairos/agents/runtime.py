@@ -43,6 +43,10 @@ class ToolSpec:
     description: str
     fn: Callable[[dict[str, Any], RunContext], Any]
     schema: dict[str, str] = field(default_factory=dict)  # arg name -> hint
+    #: Coarse capability tag used by :meth:`ToolRegistry.without` to gate
+    #: the registry visible to an agent. ``"memory.read"`` /
+    #: ``"memory.write"`` / ``"agent.spawn"`` are the well-known values.
+    capability: str = "tool.generic"
 
     def render(self) -> str:
         args = ", ".join(f"{k}: {v}" for k, v in self.schema.items())
@@ -245,16 +249,20 @@ class Agent:
             if not isinstance(args, dict):
                 args = {}
             spec = self.tools.get(tool_name)
-            if spec is None:
-                observation = f"error: unknown tool {tool_name!r}; available: {self.tools.names()}"
+            try:
+                if spec is None:
+                    # Treat an LLM-injected tool name as a tool failure (not a
+                    # hard exception that escapes the run) so the bad-step
+                    # counter and the observation log both reflect what
+                    # actually happened.
+                    raise ValueError(
+                        f"unknown tool {tool_name!r}; available: {self.tools.names()}"
+                    )
+                result = spec.fn(args, ctx)
+                observation = json.dumps(result, default=str, ensure_ascii=False)
+            except Exception as exc:  # tool failures are observations, not crashes
+                observation = f"error: {tool_name} failed: {exc}"
                 bad_steps += 1
-            else:
-                try:
-                    result = spec.fn(args, ctx)
-                    observation = json.dumps(result, default=str, ensure_ascii=False)
-                except Exception as exc:  # tool failures are observations, not crashes
-                    observation = f"error: {tool_name} failed: {exc}"
-                    bad_steps += 1
             if len(observation) > _MAX_OBSERVATION:
                 observation = observation[: _MAX_OBSERVATION] + "...[truncated]"
 

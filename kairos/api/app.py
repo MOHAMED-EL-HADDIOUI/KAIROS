@@ -8,24 +8,44 @@ The orchestrator is created lazily on the first request (never at import
 time), so health checks and test imports stay cheap. All state lives in the
 registry's backends — memory mode is fully self-contained; docker mode
 swaps in Kafka/Neo4j/Qdrant/Redis via ``KAIROS_BACKEND=docker``.
+
+Security
+--------
+* :func:`install_security` attaches security headers, a per-IP rate
+  limiter, and a CORS middleware driven by ``Settings``.
+* :class:`kairos.security.api_key.APIKeyAuth` is the FastAPI dependency
+  on every non-system route. It reads ``KAIROS_API_KEY`` and compares it
+  (constant-time) against the ``X-API-Key`` header.
+* :class:`kairos.security.log_scrub.ScrubbingFilter` strips
+  ``Authorization``/``X-API-Key``/``password``/URL query strings from
+  every log record.
+* ``/docs``, ``/redoc``, and ``/openapi.json`` are disabled unless
+  ``KAIROS_ENABLE_DOCS=true``.
 """
 
 from __future__ import annotations
 
+import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, HttpUrl
 
 from kairos import __version__
 from kairos.api.alerts import AlertEngine
 from kairos.api.metrics import METRICS
+from kairos.config import get_settings
 from kairos.core.events import AlertLevel, Event, RiskAssessment
 from kairos.graph import schema
 from kairos.orchestrator import Orchestrator
 from kairos.prediction.cascade import CascadeSimulator
+from kairos.security import APIKeyAuth, install_scrubber, install_security
+from kairos.security.safe_fetch import is_safe_url
+
+log = logging.getLogger("kairos.api")
 
 _START = time.monotonic()
 _ORCH: Orchestrator | None = None
@@ -51,20 +71,35 @@ def reset_orchestrator() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    install_scrubber()
     yield  # the orchestrator builds lazily; nothing to pre-warm
     reset_orchestrator()
 
 
-app = FastAPI(
-    title="KAIROS API",
-    version=__version__,
-    description=(
-        "Knowledge-driven Autonomous Intelligence for Real-time Observational "
-        "Synthesis — ingest events, query the causal knowledge graph, run "
-        "cascade simulations, and consume systemic-risk alerts."
-    ),
-    lifespan=lifespan,
-)
+def _build_app() -> FastAPI:
+    settings = get_settings()
+    docs = {
+        "docs_url": "/docs" if settings.enable_docs else None,
+        "redoc_url": "/redoc" if settings.enable_docs else None,
+        "openapi_url": "/openapi.json" if settings.enable_docs else None,
+    }
+    app = FastAPI(
+        title="KAIROS API",
+        version=__version__,
+        description=(
+            "Knowledge-driven Autonomous Intelligence for Real-time Observational "
+            "Synthesis — ingest events, query the causal knowledge graph, run "
+            "cascade simulations, and consume systemic-risk alerts."
+        ),
+        lifespan=lifespan,
+        **docs,
+    )
+    install_security(app, settings)
+    return app
+
+
+app = _build_app()
+_AUTH = Depends(APIKeyAuth())
 
 
 @app.middleware("http")
@@ -156,7 +191,7 @@ def metrics() -> Response:
 # --------------------------------------------------------------------------- #
 # events
 # --------------------------------------------------------------------------- #
-@app.post("/events", tags=["events"])
+@app.post("/events", tags=["events"], dependencies=[_AUTH])
 def ingest_events(payload: EventsPayload) -> dict:
     """Run events through enrich → embed → graph → (maybe) assess.
 
@@ -180,7 +215,7 @@ def ingest_events(payload: EventsPayload) -> dict:
     return {"results": [r.model_dump() for r in ingested], "assessment": assessment}
 
 
-@app.get("/events", tags=["events"])
+@app.get("/events", tags=["events"], dependencies=[_AUTH])
 def recent_events(limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
     return get_orchestrator().recent_events(limit)
 
@@ -188,7 +223,7 @@ def recent_events(limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # assessment & agents
 # --------------------------------------------------------------------------- #
-@app.post("/assess", tags=["risk"], response_model=RiskAssessment)
+@app.post("/assess", tags=["risk"], response_model=RiskAssessment, dependencies=[_AUTH])
 def assess(payload: AssessPayload) -> RiskAssessment:
     """Full pipeline: dispatch specialists → merge → cascade simulate → alert."""
     orch = get_orchestrator()
@@ -204,7 +239,7 @@ def assess(payload: AssessPayload) -> RiskAssessment:
                        trigger_event_id=payload.trigger_event_id)
 
 
-@app.get("/assessments", tags=["risk"])
+@app.get("/assessments", tags=["risk"], dependencies=[_AUTH])
 def list_assessments(limit: int = Query(default=20, ge=1, le=200)) -> list[dict]:
     orch = get_orchestrator()
     ids = list(orch.registry.memory.keys("assessment:"))
@@ -212,7 +247,7 @@ def list_assessments(limit: int = Query(default=20, ge=1, le=200)) -> list[dict]
     return blobs[::-1]
 
 
-@app.get("/assessments/{assessment_id}", tags=["risk"])
+@app.get("/assessments/{assessment_id}", tags=["risk"], dependencies=[_AUTH])
 def get_assessment(assessment_id: str) -> dict:
     blob = _assessment_blob(get_orchestrator(), assessment_id)
     if blob is None:
@@ -229,7 +264,7 @@ def _assessment_blob(orch: Orchestrator, assessment_id: str) -> dict | None:
     return raw
 
 
-@app.get("/agents/traces", tags=["agents"])
+@app.get("/agents/traces", tags=["agents"], dependencies=[_AUTH])
 def agent_traces(limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
     meta = get_orchestrator().meta
     traces = getattr(meta, "traces", [])
@@ -239,7 +274,7 @@ def agent_traces(limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # knowledge graph & simulation
 # --------------------------------------------------------------------------- #
-@app.post("/graph/query", tags=["graph"])
+@app.post("/graph/query", tags=["graph"], dependencies=[_AUTH])
 def graph_query(query: GraphQuery) -> Any:
     graph = get_orchestrator().registry.graph
     center = query.center if ":" in query.center else schema.entity_id(query.center)
@@ -257,7 +292,7 @@ def graph_query(query: GraphQuery) -> Any:
     return {"source": center, "target": query.target, "paths": paths}
 
 
-@app.post("/simulate", tags=["simulation"])
+@app.post("/simulate", tags=["simulation"], dependencies=[_AUTH])
 def simulate(payload: SimulatePayload) -> Any:
     """Monte Carlo cascade from explicit source nodes (entity/event ids)."""
     orch = get_orchestrator()
@@ -282,7 +317,7 @@ def simulate(payload: SimulatePayload) -> Any:
     return result
 
 
-@app.get("/graph/stats", tags=["graph"])
+@app.get("/graph/stats", tags=["graph"], dependencies=[_AUTH])
 def graph_stats() -> dict:
     stats_fn = getattr(get_orchestrator().registry.graph, "stats", None)
     return stats_fn() if callable(stats_fn) else {}
@@ -291,7 +326,7 @@ def graph_stats() -> dict:
 # --------------------------------------------------------------------------- #
 # alerts & webhooks
 # --------------------------------------------------------------------------- #
-@app.get("/alerts", tags=["alerts"])
+@app.get("/alerts", tags=["alerts"], dependencies=[_AUTH])
 def list_alerts(
     level: AlertLevel | None = None,
     limit: int = Query(default=50, ge=1, le=500),
@@ -302,7 +337,7 @@ def list_alerts(
                               unacknowledged_only=unacknowledged_only)
 
 
-@app.post("/alerts/{alert_id}/ack", tags=["alerts"])
+@app.post("/alerts/{alert_id}/ack", tags=["alerts"], dependencies=[_AUTH])
 def acknowledge_alert(alert_id: str) -> dict:
     engine = _alert_engine()
     if not engine.acknowledge(alert_id):
@@ -314,23 +349,51 @@ def _alert_engine() -> AlertEngine:
     return get_orchestrator().alerts
 
 
-@app.get("/webhooks", tags=["alerts"])
+@app.get("/webhooks", tags=["alerts"], dependencies=[_AUTH])
 def list_webhooks() -> dict:
     dispatcher = _alert_engine().webhooks
     return {"urls": dispatcher.urls, "timeout_s": dispatcher.timeout}
 
 
-@app.post("/webhooks", tags=["alerts"], status_code=201)
+def _validate_webhook_url(url: str) -> None:
+    """Reject URLs that fail the SSRF guard or violate the host allowlist."""
+    settings = get_settings()
+    parsed_host = url.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
+    if settings.webhook_allowlist_hosts and parsed_host not in {
+        h.lower() for h in settings.webhook_allowlist_hosts
+    }:
+        raise HTTPException(422, f"host {parsed_host!r} not in webhook allowlist")
+    if not settings.webhook_allow_internal and not is_safe_url(url):
+        raise HTTPException(422, "url blocked by SSRF guard")
+
+
+@app.post("/webhooks", tags=["alerts"], status_code=201, dependencies=[_AUTH])
 def register_webhook(payload: WebhookPayload) -> dict:
+    url = str(payload.url)
+    _validate_webhook_url(url)
     engine = _alert_engine()
-    created = engine.webhooks.register(str(payload.url))
-    return {"url": str(payload.url), "created": created,
+    created = engine.webhooks.register(url)
+    return {"url": url, "created": created,
             "total": len(engine.webhooks.urls)}
 
 
-@app.delete("/webhooks", tags=["alerts"])
+@app.delete("/webhooks", tags=["alerts"], dependencies=[_AUTH])
 def unregister_webhook(url: str = Query(...)) -> dict:
     removed = _alert_engine().webhooks.unregister(url)
     if not removed:
         raise HTTPException(404, f"webhook not registered: {url}")
     return {"url": url, "removed": True}
+
+
+# --------------------------------------------------------------------------- #
+# error sanitization (M-6: do not leak internal exception messages)
+# --------------------------------------------------------------------------- #
+@app.exception_handler(Exception)
+async def _safe_exception_handler(request: Request, exc: Exception) -> Response:
+    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex
+    log.exception("request_id=%s %s %s failed", request_id, request.method, request.url.path)
+    return Response(
+        content=f'{{"error":"internal_error","request_id":"{request_id}"}}',
+        status_code=500,
+        media_type="application/json",
+    )

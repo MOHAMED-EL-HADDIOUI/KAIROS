@@ -17,6 +17,12 @@ make test                            # lint -> unit (requires POSIX make / Git B
 pytest tests/test_api.py -k test_health -q        # single test (always with KAIROS_BACKEND=memory)
 pytest tests/test_e2e.py::test_quake_flows_through_entire_pipeline -q
 
+# Code-quality gauntlet (CI: keep CRAP <= 6 on listed modules, no dep violations)
+python scripts/quality.py            # Windows-friendly: ruff -> unit -> CRAP -> deps -> qa-worker
+make quality                         # POSIX equivalent (Git Bash / WSL / Linux)
+python scripts/qa_worker.py          # agent-worker QA harness alone
+```
+
 # Rust (only if touching rust_sim/)
 cargo clippy --release -- -D warnings   # cwd rust_sim/
 cargo test --release
@@ -66,3 +72,84 @@ CI (` .github/workflows/ci.yml`): matrix py 3.10/3.11/3.12 → `pip install -e "
 - **Docker compose**: `api`/`ingestion`/`agents` share one image built from `Dockerfile` (python:3.12-slim, `pip install ".[all]"`); workers override `command`; healthchecks gate startup. Neo4j password in compose is `kairosdev`, not `kairos` (default env). Keep `KAIROS_BACKEND=docker` for all compose services.
 - **Dashboard proxy** (`dashboard/vite.config.js:8`): rewrite `/api/*` → `/*` on FastAPI; fetch `/api/events` in dev, not `/events` absolute.
 - **No pre-commit / no opencode.json** — don't add config that references `instructions` files unless introducing one. Keep docs in `docs/architecture.md` (source of truth for pipeline diagram).
+
+## Security model
+
+KAIROS runs as a long-lived HTTP service that ingests untrusted input (events,
+webhook URLs, agent-emitted text). The security boundary is enforced by
+four cooperating layers — keep them in mind when adding new outbound HTTP,
+new agent-callable tools, or new mutating endpoints.
+
+### Layers
+
+1. **API key** (`kairos/security/api_key.py`) — every non-system route
+   requires `X-API-Key: <KAIROS_API_KEY>`. In `docker` backend mode,
+   `Settings.from_env()` refuses to start with an empty key. In `memory`
+   mode the key is also required unless `KAIROS_AUTH_DISABLED=true` is
+   explicitly set (intended for local dev only). Comparison is constant
+   time (`hmac.compare_digest`). Open paths: `/health`, `/metrics`.
+2. **Security headers** (`kairos/security/middleware.py`) — applied to
+   every response: `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+   no-referrer`, `X-Frame-Options: DENY`, strict
+   `Content-Security-Policy: default-src 'self'`. `Strict-Transport-
+   Security` is opt-in via `KAIROS_HSTS=true`. CORS is opt-in via
+   `KAIROS_CORS_ALLOWED_ORIGINS` (a non-empty list); `*` is rejected.
+3. **Per-IP rate limiter** (`kairos/security/middleware.py:RateLimiter`) —
+   three sliding-window buckets: read (60/min), write (10/min), and
+   `/simulate` (2/min). The write bucket covers
+   `/events /assess /assessments /webhooks /graph /alerts /agents`.
+   Tunable via `KAIROS_RATE_LIMIT_PER_MIN`, `…_WRITE_PER_MIN`,
+   `…_SIMULATE_PER_MIN`. 429s are metric'd at `kairos_rate_limited_total`.
+4. **SSRF guard** (`kairos/security/safe_fetch.py`) — every outbound HTTP
+   fetch goes through `safe_fetch(url, method=…)`, which rejects
+   non-http(s) schemes, blocks RFC1918/loopback/link-local/cloud-metadata
+   ranges (incl. `169.254.169.254`, `127/8`, `::1`, `fc00::/7`,
+   `fe80::/10`), and re-validates redirect targets with `allow_redirects
+   =False` by default. The webhook dispatcher is the only call site
+   that opts into internal targets via `KAIROS_WEBHOOK_ALLOW_INTERNAL`
+   (off by default; refused by the `docker` backend).
+
+### Agent surface
+
+- All `ToolSpec` declarations carry a `capability` (e.g. `memory.write`,
+  `agent.spawn`, `graph.read`). The assessment agent runs with
+  `denied_capabilities = {"memory.write", "agent.spawn"}`, so an
+  extraction-LLM prompt injection cannot register webhooks, write to
+  shared memory, or spawn subagents.
+- `memory_write_tool` validates keys against
+  `^[A-Za-z0-9_.:-]{1,128}$` plus a non-empty suffix after the
+  `notes:|hypothesis:|finding:` prefix. Glob chars (`*`, `?`) and NUL
+  are stripped. Unknown tool names in the ReAct loop are recorded as
+  failed steps (not hard exceptions) and abort the run after two
+  invalid steps.
+- Entity/relation names from LLM extraction are clamped to 200 chars
+  and sanitized to `[A-Za-z0-9 _.\-:/]` in `kairos/understanding/text.py`.
+
+### Observability
+
+- `kairos/security/log_scrub.py:ScrubbingFilter` is installed on the
+  root logger at app startup. It rewrites `Authorization`, `X-API-Key`,
+  `api_key`, `password`, `secret`, `token` values and the query string
+  of any URL in a log record, replacing them with `[REDACTED]`.
+- All uncaught exceptions in request handlers are converted to
+  `{"error": "internal_error", "request_id": "..."}` with status 500;
+  the original exception text is logged with the request_id, never
+  sent to the client.
+
+### Outbound HTTP — single chokepoint
+
+`safe_fetch` is the only function in the codebase that may issue a
+network request. New sources, new tools, or new agent features that
+need to fetch a URL must go through it; raw `requests.get`/`post` calls
+are rejected by `check_deps.py` (anti-pattern rules).
+
+### Adding a new endpoint
+
+1. Pick the right auth/rate-limit bucket: GETs on the read bucket, any
+   POST/DELETE under the write prefixes, `/simulate` on its own bucket.
+2. Validate the body via Pydantic models (FastAPI does this for free).
+3. If the endpoint accepts a URL (webhook, source feed, agent tool
+   arg), call `is_safe_url(url)` and reject with 422 on failure.
+4. Add at least one test in `tests/test_security.py` and update
+   `docs/security-audit.md` if the endpoint closes a new attack class.
+

@@ -54,19 +54,27 @@ def specialist_agent(
     *,
     max_steps: int = 6,
     extra_tools: tuple = (),
+    denied_capabilities: frozenset[str] = frozenset(),
 ) -> Agent:
-    """Assemble one specialist with the standard domain toolkit."""
-    tools = ToolRegistry(
-        [
-            graph_query_tool(graph),
-            causal_paths_tool(graph),
-            memory_write_tool(memory),
-            memory_read_tool(memory),
-            web_search_tool(),
-            emit_hypothesis_tool(),
-            *extra_tools,
-        ]
-    )
+    """Assemble one specialist with the standard domain toolkit.
+
+    ``denied_capabilities`` removes any tool whose ``capability`` is in the
+    set. The orchestrator passes ``{"memory.write", "agent.spawn"}`` to
+    the assessment agent so its LLM cannot mutate shared state or spawn
+    sub-agents in a risk-evaluation context.
+    """
+    all_specs = [
+        graph_query_tool(graph),
+        causal_paths_tool(graph),
+        memory_write_tool(memory),
+        memory_read_tool(memory),
+        web_search_tool(),
+        emit_hypothesis_tool(),
+        *extra_tools,
+    ]
+    if denied_capabilities:
+        all_specs = [s for s in all_specs if s.capability not in denied_capabilities]
+    tools = ToolRegistry(all_specs)
     return Agent(
         name=f"{domain}-specialist",
         domain=domain,

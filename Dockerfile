@@ -12,9 +12,19 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml README.md ./
-COPY kairos ./kairos
-RUN pip install --no-cache-dir ".[all]"
+# Run as a non-root user (M-1). The API binds to 0.0.0.0:8000 which is fine
+# inside a container — k8s/compose place the network policy outside.
+RUN useradd --system --uid 10001 --shell /usr/sbin/nologin kairos && \
+    chown -R kairos /app
+
+COPY --chown=kairos:kairos pyproject.toml README.md ./
+COPY --chown=kairos:kairos kairos ./kairos
+# Production image: install only the runtime extras the API/workers need.
+# Development/CI installs `.[all]` separately. L-1.
+RUN pip install --no-cache-dir ".[serve,vector,cache,kafka,neo4j]" && \
+    pip install --no-cache-dir "requests>=2.28" "networkx>=2.8"
+
+USER kairos
 
 EXPOSE 8000
 

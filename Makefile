@@ -4,7 +4,8 @@
 COMPOSE := docker compose
 
 .PHONY: help setup test lint unit demo serve seed train-meta \
-        up down ps logs clean dashboard-install dashboard-dev dashboard-build
+        up down ps logs clean dashboard-install dashboard-dev dashboard-build \
+        quality crap qa-worker
 
 help: ## show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -58,3 +59,32 @@ dashboard-dev: ## vite dev server with hot reload
 
 dashboard-build: ## production dashboard bundle into dashboard/dist
 	cd dashboard && npm run build
+
+# -- code-quality gauntlet (see .claude/skills/code-quality-gauntlet/SKILL.md) --
+
+# Modules that have been hardened with the gauntlet. The CRAP threshold is
+# per-module; extend this list as new modules are added to the contract.
+GAUNTLET_MODULES := kairos/agents/worker.py
+CRAP_THRESHOLD ?= 6
+
+crap: ## CRAP score on gauntlet-hardened modules (threshold=$(CRAP_THRESHOLD))
+	@if [ ! -f coverage.json ]; then \
+		echo "(generating coverage.json — first run)"; \
+		KAIROS_BACKEND=memory coverage run --source=kairos -m pytest -q && \
+		coverage json -o coverage.json; \
+	fi
+	@for mod in $(GAUNTLET_MODULES); do \
+		echo ">>> CRAP: $$mod"; \
+		python .claude/skills/code-quality-gauntlet/scripts/crap_score.py \
+			$$mod --coverage coverage.json --threshold $(CRAP_THRESHOLD) || exit 1; \
+	done
+
+deps: ## enforce module layering from deps_rules.json
+	python .claude/skills/code-quality-gauntlet/scripts/check_deps.py --rules deps_rules.json
+
+qa-worker: ## run the agent-worker QA harness (CLI + end-to-end test)
+	KAIROS_BACKEND=memory python scripts/qa_worker.py
+
+quality: lint unit crap deps qa-worker ## full gauntlet: lint, unit, CRAP, deps, worker QA
+	@echo ""
+	@echo "quality: all gates green."

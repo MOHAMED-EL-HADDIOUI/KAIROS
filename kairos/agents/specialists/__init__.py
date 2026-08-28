@@ -18,6 +18,11 @@ __all__ = [
     "make_health",
 ]
 
+#: Capabilities stripped from the assessment swarm by default. Tightening
+#: this list is the standard fix for "the LLM can mutate shared state"
+#: prompt-injection outcomes.
+ASSESS_DENIED_CAPABILITIES: frozenset[str] = frozenset({"memory.write", "agent.spawn"})
+
 SPECIALIST_FACTORIES = {
     "geopolitical": make_geopolitical,
     "economic": make_economic,
@@ -26,6 +31,17 @@ SPECIALIST_FACTORIES = {
 }
 
 
-def build_all(llm: LLMClient, graph: GraphStore, memory: MemoryStore) -> dict[str, Agent]:
+def build_all(
+    llm: LLMClient,
+    graph: GraphStore,
+    memory: MemoryStore,
+    *,
+    denied_capabilities: frozenset[str] = ASSESS_DENIED_CAPABILITIES,
+) -> dict[str, Agent]:
     """Instantiate every specialist against the given backends."""
-    return {name: factory(llm, graph, memory) for name, factory in SPECIALIST_FACTORIES.items()}
+    return {
+        name: factory(
+            llm, graph, memory, denied_capabilities=denied_capabilities
+        )
+        for name, factory in SPECIALIST_FACTORIES.items()
+    }

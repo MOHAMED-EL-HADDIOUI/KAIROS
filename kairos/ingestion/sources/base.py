@@ -7,6 +7,7 @@ import random
 from abc import ABC, abstractmethod
 
 from kairos.core.events import Event, SourceType
+from kairos.security.safe_fetch import SafeFetchError, safe_fetch
 
 log = logging.getLogger("kairos.ingestion")
 
@@ -46,9 +47,14 @@ class BaseSource(ABC):
 
     # -- helpers ------------------------------------------------------------
     def _http_get_json(self, url: str, timeout: float = 15.0, headers: dict | None = None):
-        import requests
-
-        resp = requests.get(url, timeout=timeout, headers={"User-Agent": "kairos/0.1", **(headers or {})})
+        """GET ``url`` through the SSRF guard. Raises on any guard violation."""
+        try:
+            resp = safe_fetch(
+                url, method="GET", timeout=timeout,
+                headers={"User-Agent": "kairos/0.1", **(headers or {})},
+            )
+        except SafeFetchError:
+            raise
         resp.raise_for_status()
         return resp.json()
 

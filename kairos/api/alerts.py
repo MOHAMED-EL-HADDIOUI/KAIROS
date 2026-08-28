@@ -4,6 +4,18 @@ The engine is deliberately dependency-light: it stores alerts in the shared
 :class:`~kairos.core.interfaces.MemoryStore` (Redis in docker mode) and posts
 JSON payloads to registered webhooks with hard timeouts, swallowing delivery
 failures so a dead endpoint never stalls the assessment pipeline.
+
+Security
+--------
+* :meth:`WebhookDispatcher.register` validates the URL against the SSRF
+  guard (:func:`kairos.security.safe_fetch.is_safe_url`) and rejects it
+  with :class:`ValueError` if the host is private, loopback, link-local, or
+  the cloud metadata range. Callers (the API layer) translate the
+  ``ValueError`` into a 422 response.
+* :meth:`WebhookDispatcher.dispatch` issues its HTTP POSTs through
+  :func:`kairos.security.safe_fetch.safe_fetch`, the single egress point
+  for every outbound HTTP call in the codebase. ``requests`` is no longer
+  imported here.
 """
 
 from __future__ import annotations
@@ -13,6 +25,7 @@ from collections.abc import Iterable
 
 from kairos.config import get_settings
 from kairos.core.events import Alert, AlertLevel, RiskAssessment
+from kairos.security.safe_fetch import SafeFetchError, is_safe_url, safe_fetch
 
 log = logging.getLogger("kairos.alerts")
 
@@ -30,17 +43,40 @@ class WebhookDispatcher:
         *,
         timeout: float = DEFAULT_TIMEOUT_S,
         session=None,
+        allow_internal: bool | None = None,
     ) -> None:
-        self._urls: list[str] = list(dict.fromkeys(urls))
+        self._urls: list[str] = []
         self.timeout = float(timeout)
         self._session = session  # injectable for tests
+        # ``None`` means "defer to settings"; explicit bool overrides.
+        self._allow_internal = allow_internal
+        for url in urls:
+            try:
+                self.register(url)
+            except ValueError:
+                # Skip URLs that fail the guard when loaded from memory.
+                # This keeps the dispatcher non-fatal on a stale persisted
+                # URL that is no longer safe (e.g. a config-tighter redeploy).
+                continue
 
     @property
     def urls(self) -> list[str]:
         return list(self._urls)
 
+    def _is_allowed(self, url: str) -> bool:
+        if self._allow_internal is True:
+            return True
+        if self._allow_internal is False:
+            return is_safe_url(url)
+        return get_settings().webhook_allow_internal or is_safe_url(url)
+
     def register(self, url: str) -> bool:
-        """Add a webhook; returns False when it was already registered."""
+        """Add a webhook; returns False when it was already registered.
+
+        Raises :class:`ValueError` if the URL fails the SSRF guard.
+        """
+        if not self._is_allowed(url):
+            raise ValueError(f"webhook url blocked by SSRF guard: {url}")
         if url in self._urls:
             return False
         self._urls.append(url)
@@ -57,16 +93,35 @@ class WebhookDispatcher:
         results: list[dict] = []
         if not self._urls:
             return results
-        import requests
 
         for url in self._urls:
             outcome = {"url": url, "ok": False}
             try:
-                resp = (self._session or requests).post(
-                    url, json=payload, timeout=self.timeout
-                )
+                if self._session is not None:
+                    # Test injection path: the test owns the policy.
+                    resp = self._session.post(
+                        url, json=payload, timeout=self.timeout
+                    )
+                elif not self._is_allowed(url):
+                    # Re-validate on every dispatch: a previously-allowed URL
+                    # might have been re-registered after the setting changed
+                    # to "deny internal", and we should never silently exfil
+                    # to a freshly-blocked target.
+                    raise SafeFetchError(
+                        f"url blocked by SSRF guard: {url}"
+                    )
+                else:
+                    resp = safe_fetch(
+                        url, method="POST",
+                        json=payload, timeout=self.timeout,
+                        allow_internal=self._allow_internal
+                        if self._allow_internal is not None
+                        else get_settings().webhook_allow_internal,
+                    )
                 outcome["status"] = int(resp.status_code)
                 outcome["ok"] = resp.status_code < 400
+            except SafeFetchError as exc:
+                outcome["error"] = f"ssrf_blocked: {exc}"
             except Exception as exc:  # noqa: BLE001 - delivery must be non-fatal
                 outcome["error"] = f"{type(exc).__name__}: {exc}"
             results.append(outcome)

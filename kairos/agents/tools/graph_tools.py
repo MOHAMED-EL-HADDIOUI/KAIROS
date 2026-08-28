@@ -80,6 +80,7 @@ def graph_query_tool(store: GraphStore) -> ToolSpec:
         "node, its neighbours with edge kinds/confidence, and outgoing causal paths.",
         fn,
         {"entity": "entity name or node id", "depth": "path depth 1-3 (default 1)"},
+        capability="graph.read",
     )
 
 
@@ -106,4 +107,5 @@ def causal_paths_tool(store: GraphStore) -> ToolSpec:
         fn,
         {"src": "source entity or node id", "dst": "optional target entity or node id",
          "max_depth": "1-4 (default 3)"},
+        capability="graph.read",
     )

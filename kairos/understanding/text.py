@@ -37,6 +37,27 @@ _STOPWORDS = frozenset(
     reports reporting new said says over after before across into""".split()
 )
 
+# LLM-extracted names flow into the knowledge graph. Tightening the charset
+# and length here is the only thing standing between a prompt-injected
+# event text and a 200 KB ``name`` property or an SQL/Redis-injection
+# shaped identifier leaking downstream.
+_NAME_RE = re.compile(r"[^A-Za-z0-9 _.\-:/]")
+_MAX_NAME_LEN = 200
+_MAX_SUMMARY_LEN = 1000
+
+
+def _sanitize_name(raw: object, *, field: str) -> str:
+    """Clamp an LLM-supplied entity/relation name to a graph-safe shape."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    cleaned = _NAME_RE.sub("", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) > _MAX_NAME_LEN:
+        cleaned = cleaned[:_MAX_NAME_LEN].rstrip()
+        log.warning("truncated %s name to %d chars", field, _MAX_NAME_LEN)
+    return cleaned
+
 
 class HashedBowEncoder(Encoder):
     """Deterministic hashing-trick bag-of-words encoder.
@@ -141,8 +162,8 @@ class TextUnderstanding:
                 continue
             relations.append(
                 CausalRelation(
-                    cause=str(rel["cause"]),
-                    effect=str(rel["effect"]),
+                    cause=_sanitize_name(rel["cause"], field="relation.cause"),
+                    effect=_sanitize_name(rel["effect"], field="relation.effect"),
                     confidence=float(rel.get("confidence", 0.5)),
                     evidence_event=rel.get("evidence_event") or event.id,
                 )
@@ -150,13 +171,18 @@ class TextUnderstanding:
         keywords = data.get("keywords") or []
         if not keywords and isinstance(self.encoder, HashedBowEncoder):
             keywords = self.encoder.keywords(event.text or event.title)
+        entities = [
+            _sanitize_name(e, field="entity") for e in data.get("entities", [])
+        ]
+        entities = [e for e in entities if e]
+        summary = str(data.get("summary", ""))[:_MAX_SUMMARY_LEN]
         return Extraction(
             event_id=event.id,
-            entities=[str(e) for e in data.get("entities", [])],
+            entities=entities,
             relations=relations,
-            keywords=[str(k) for k in keywords],
+            keywords=[str(k)[:64] for k in keywords],
             sentiment=float(data.get("sentiment", 0.0)),
-            summary=str(data.get("summary", "")),
+            summary=summary,
         )
 
     def embed(self, event: Event) -> list[float]:

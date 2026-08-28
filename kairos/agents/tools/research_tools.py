@@ -43,4 +43,5 @@ def web_search_tool(provider: Provider | None = None) -> ToolSpec:
         "provider is configured).",
         fn,
         {"query": "search query", "limit": "max results 1-10 (default 3)"},
+        capability="web.read",
     )

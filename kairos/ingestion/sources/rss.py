@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from kairos.core.events import Event, Modality, SourceType
 from kairos.ingestion.sources.base import BaseSource
+from kairos.security.safe_fetch import SafeFetchError, is_safe_url, safe_fetch
 
 DEFAULT_FEEDS = [
     "https://feeds.bbci.co.uk/news/world/rss.xml",
@@ -32,16 +33,32 @@ class RSSSource(BaseSource):
 
     def __init__(self, feeds: list[str] | None = None, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.feeds = feeds or DEFAULT_FEEDS
+        requested = feeds or DEFAULT_FEEDS
+        # SSRF guard: every feed URL must pass the same check as webhooks.
+        self.feeds = [u for u in requested if is_safe_url(u)]
+        dropped = [u for u in requested if u not in self.feeds]
+        if dropped:
+            import logging
+
+            logging.getLogger("kairos.ingestion").warning(
+                "rss: dropped %d unsafe feed(s) at construction: %s",
+                len(dropped), dropped,
+            )
 
     def fetch_live(self) -> list[Event]:
-        import requests
-
         events: list[Event] = []
         for feed in self.feeds:
-            resp = requests.get(
-                feed, timeout=15.0, headers={"User-Agent": "kairos/0.1"}
-            )
+            try:
+                resp = safe_fetch(
+                    feed, method="GET", timeout=15.0,
+                    headers={"User-Agent": "kairos/0.1"},
+                )
+            except SafeFetchError as exc:
+                import logging
+                logging.getLogger("kairos.ingestion").warning(
+                    "rss feed %s blocked: %s", feed, exc
+                )
+                continue
             resp.raise_for_status()
             root = ET.fromstring(resp.content)
             for item in root.iter("item"):  # RSS 2.0

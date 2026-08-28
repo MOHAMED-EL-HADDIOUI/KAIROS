@@ -1,0 +1,17 @@
+{
+  "_comment": "Layered architecture for KAIROS. Edges go inward (toward core). Reverse edges are violations. See docs/architecture.md.",
+  "root": "kairos",
+  "modules": {
+    "core":       { "prefix": "kairos.core",       "may_import": [] },
+    "config":     { "prefix": "kairos.config",     "may_import": [] },
+    "ingestion":  { "prefix": "kairos.ingestion",  "may_import": ["core", "config"] },
+    "streaming":  { "prefix": "kairos.streaming",  "may_import": ["core", "config"] },
+    "understanding": { "prefix": "kairos.understanding", "may_import": ["core", "config"] },
+    "graph":      { "prefix": "kairos.graph",      "may_import": ["core", "config", "understanding"] },
+    "prediction": { "prefix": "kairos.prediction", "may_import": ["core", "config", "graph"] },
+    "rl":         { "prefix": "kairos.rl",         "may_import": ["core", "config"] },
+    "agents":     { "prefix": "kairos.agents",     "may_import": ["core", "config", "graph", "prediction", "rl", "understanding", "ingestion"] },
+    "api":        { "prefix": "kairos.api",        "may_import": ["core", "config", "graph", "prediction", "agents", "ingestion", "streaming", "understanding"] },
+    "scripts":    { "prefix": "kairos.orchestrator", "may_import": ["core", "config", "graph", "prediction", "agents", "ingestion", "streaming", "understanding", "rl"] }
+  }
+}

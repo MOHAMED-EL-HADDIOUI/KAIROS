@@ -12,13 +12,48 @@ from kairos.config import Backend, Settings, override_settings
 from kairos.core.events import Event, GeoPoint, SourceType
 from kairos.core.registry import Registry
 
+#: The test-suite API key. The whole suite runs with ``auth_disabled=false``
+#: so every test exercises the real auth path.
+TEST_API_KEY = "test-api-key-do-not-use-in-prod"
+
+# Re-export at module level so tests that import ``tests.conftest`` (which is
+# not a real package — there is no tests/__init__.py) can still get the
+# constant via the pytest-style relative import. Pytest injects conftest
+# into the import path of the test file.
+__all__ = ["TEST_API_KEY"]
+
+
+@pytest.fixture(autouse=True)
+def _test_settings_env(monkeypatch):
+    """Set the env vars the security layer reads at startup."""
+    monkeypatch.setenv("KAIROS_API_KEY", TEST_API_KEY)
+    monkeypatch.setenv("KAIROS_AUTH_DISABLED", "false")
+    # Webhook tests point at a local loopback server; let them through.
+    monkeypatch.setenv("KAIROS_WEBHOOK_ALLOW_INTERNAL", "true")
+    # Generous limits so a single test does not exhaust a bucket.
+    monkeypatch.setenv("KAIROS_RATE_LIMIT_PER_MIN", "1000")
+    monkeypatch.setenv("KAIROS_RATE_LIMIT_WRITE_PER_MIN", "1000")
+    monkeypatch.setenv("KAIROS_RATE_LIMIT_SIMULATE_PER_MIN", "1000")
+    yield
+
 
 @pytest.fixture()
 def settings() -> Settings:
     s = Settings.from_env()
     s.backend = Backend.MEMORY
+    s.api_key = TEST_API_KEY
+    s.auth_disabled = False
+    s.webhook_allow_internal = True
+    s.rate_limit_per_min = 1000
+    s.rate_limit_write_per_min = 1000
+    s.rate_limit_simulate_per_min = 1000
     override_settings(s)  # keep the process-wide default in sync
     return s
+
+
+@pytest.fixture()
+def auth_headers() -> dict:
+    return {"X-API-Key": TEST_API_KEY}
 
 
 @pytest.fixture()
